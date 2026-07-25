@@ -37,7 +37,7 @@ from src.model import GS3DE
 
 N_TRAIN = 160
 N_TEST = 160
-N_EPOCHS = 10
+N_EPOCHS = 20
 BATCH_SIZE = 16
 N_STICKS = torch.tensor([4, 4])
 SEEDS = list(range(8))

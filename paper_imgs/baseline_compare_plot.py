@@ -86,7 +86,9 @@ def main():
         ax.set_yscale('log')
         ax.set_title(rf"${func}$", fontsize=18)
         ax.tick_params(axis='both', which='major', labelsize=16)
-        ax.xaxis.set_major_locator(ticker.MaxNLocator(nbins=4, integer=True))
+        # three evenly-spaced integer ticks regardless of epoch count
+        # (3/6/9 for 10 epochs, 6/12/18 for 20)
+        ax.set_xticks([3 * n_epochs // 10, 6 * n_epochs // 10, 9 * n_epochs // 10])
         if idx // 4 == 1:
             ax.set_xlabel("Epoch", fontsize=18)
         if idx % 4 == 0:

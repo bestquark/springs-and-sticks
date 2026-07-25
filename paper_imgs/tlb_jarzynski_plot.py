@@ -84,6 +84,13 @@ def plot_temp_vary(results):
     # mark the learning onset. At gamma=0.1 the window is far shorter than the
     # ~1/(gamma/2)=20 relaxation time and the (gamma-scaled) dF plateau sits an
     # order of magnitude below the gamma-independent KL lines.
+    #
+    # Data comes from the dedicated high-statistics run (tlb_fig3_run.py:
+    # 8x10^3 trajectories, T uniform in log space) when available.
+    fig3_file = os.path.join(REPO, 'data', 'tlb_fig3.pkl')
+    if os.path.exists(fig3_file):
+        with open(fig3_file, 'rb') as f:
+            results = pickle.load(f)
     gamma0 = 1.0
     entries = {key: v for key, v in results.items()
                if key[0] == 1 and abs(key[1] - gamma0) < 1e-12}
