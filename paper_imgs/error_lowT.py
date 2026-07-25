@@ -57,11 +57,11 @@ def compute_error(args):
     func_name, ns, temp = args
     torch.manual_seed(0)
     func = FUNCS[func_name]
-    u_i = torch.linspace(0, 2 * torch.pi, N_POINTS).reshape(1, -1)
+    u_i = torch.linspace(0, 2 * torch.pi, N_POINTS).reshape(-1, 1)
     y_i = func(u_i)
     bound = (torch.min(u_i, dim=0).values, torch.max(u_i, dim=0).values)
 
-    sde = GS3DE(ns, bound, y_i.shape[0], friction=10, temp=temp, k=1, M=1)
+    sde = GS3DE([ns], bound, y_i.shape[1], friction=10, temp=temp, k=1, M=1)
     sde.update_data(u_i, y_i)
     ts = torch.linspace(0, 100, 100)
     theta0 = (torch.rand(size=(BATCH, sde.state_size)) - 0.5) * 3

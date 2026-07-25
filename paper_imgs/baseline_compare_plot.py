@@ -22,7 +22,7 @@ plt.rcParams.update({
     "font.family": "serif",
     "font.serif": "Times New Roman",
 })
-plt.rc('text.latex', preamble=r'\usepackage{amsmath, upgreek}')
+plt.rc('text.latex', preamble=r'\usepackage{amsmath, upgreek, nicefrac}')
 
 # inferno-sampled categorical palette (CVD-separation validated); identity is
 # additionally encoded with distinct markers and linestyles.
