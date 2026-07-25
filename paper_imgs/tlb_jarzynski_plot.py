@@ -68,6 +68,8 @@ def load():
 
 
 def fmt_sci(x):
+    if not np.isfinite(x) or x <= 0:
+        return "0"
     e = int(np.floor(np.log10(x)))
     m = x / 10 ** e
     if abs(m - 1) < 1e-9:
@@ -145,7 +147,7 @@ def plot_ns_scaling(results):
     plt.errorbar(ns_list, tlbs, yerr=tlb_errs, marker='o', ls='-', ms=8,
                  color=CMAP(0.2), capsize=3, label=r"$\Delta F_{\text{min}}$ (simulation)")
     plt.plot(ns_list, theory, 'k--', lw=1.5,
-             label=r"$\gamma \nu k_b T \tau$, $\nu = N_s{+}1$")
+             label=r"housekeeping bound $\gamma \nu k_b T \tau$")
     plt.xlabel(r"$N_s$", fontsize=26)
     plt.ylabel(r"$\Delta F_{\text{min}}$", fontsize=26)
     plt.xticks(ns_list, fontsize=20)
@@ -166,21 +168,30 @@ def plot_heatmap(results):
     gammas = sorted({key[1] for key in entries})
     temps = sorted({key[2] for key in entries})
 
+    def cell(g, T):
+        return sorted([v for key, v in entries.items()
+                       if abs(key[1] - g) < 1e-12 and abs(key[2] - T) < 1e-12],
+                      key=lambda v: v['k'])
+
+    # keep only temperatures covered for every gamma (drops the stage-A T=1 row)
+    temps = [T for T in temps if all(len(cell(g, T)) >= 3 for g in gammas)]
+
     tlb = np.zeros((len(temps), len(gammas)))
     for i, T in enumerate(temps):
         for j, g in enumerate(gammas):
-            sub = sorted([v for key, v in entries.items()
-                          if abs(key[1] - g) < 1e-12 and abs(key[2] - T) < 1e-12],
-                         key=lambda v: v['k'])
+            sub = cell(g, T)
             tlb[i, j] = np.mean([df_jarzynski(v['works'], T) for v in sub[:3]])
 
     fig, ax = plt.subplots(figsize=(7.5, 6))
     G, Tm = np.meshgrid(gammas, temps)
     pcm = ax.contourf(G, Tm, tlb, levels=12, cmap=CMAP,
                       norm=matplotlib.colors.LogNorm())
-    cs = ax.contour(G, Tm, 2 * KB * G * Tm * TAU, levels=4, colors='w',
+    theory = 2 * KB * G * Tm * TAU
+    lo, hi = np.log10(theory.min()), np.log10(theory.max())
+    lvls = 10 ** np.linspace(lo + 0.8, hi - 0.8, 4)
+    cs = ax.contour(G, Tm, theory, levels=lvls, colors='w',
                     linestyles='--', linewidths=1.2)
-    ax.clabel(cs, fmt=lambda v: rf"$\gamma \nu k_b T \tau = {fmt_sci(v)}$", fontsize=11)
+    ax.clabel(cs, fmt=lambda v: rf"${fmt_sci(v)}$", fontsize=11)
     ax.set_xscale('log')
     ax.set_yscale('log')
     ax.set_xlabel(r"$\gamma$", fontsize=26)
@@ -225,16 +236,19 @@ def plot_diagnostics(results):
         axs[0].axhline(df_cumulant(works, T), color=c, ls='--', lw=1.2)
         axs[0].axhline(-works.mean(), color=c, ls=':', lw=1.2)
 
+        # weight concentration: cumulative share of the exponential weights
+        # e^{-beta W} carried by the top-x fraction of trajectories
         beta = 1.0 / (KB * T)
-        bw = beta * works
-        axs[1].hist(bw, bins=50, density=True, alpha=0.45, color=c, label=lab)
-        # normalized exponential reweighting exp(-bw)
-        hist, edges = np.histogram(bw, bins=50, density=True)
-        centers = (edges[:-1] + edges[1:]) / 2
-        w = hist * np.exp(-centers)
-        if w.sum() > 0:
-            w = w / np.trapz(w, centers)
-            axs[1].plot(centers, w, color=c, lw=1.8, ls='-')
+        lw_ = -beta * works
+        lw_ = np.sort(lw_)[::-1]  # heaviest weight first
+        lw_ -= lw_.max()          # stabilize
+        w = np.exp(lw_)
+        cum = np.cumsum(w) / w.sum()
+        frac = np.arange(1, len(w) + 1) / len(w)
+        axs[1].plot(frac, cum, color=c, lw=2, label=lab)
+
+    axs[1].plot([0, 1], [0, 1], color='gray', ls=':', lw=1.2,
+                label="uniform weights")
 
     axs[0].set_xscale('log')
     axs[0].set_xlabel(r"number of trajectories $n$", fontsize=22)
@@ -245,9 +259,10 @@ def plot_diagnostics(results):
     labels += [r"cumulant $-\langle W\rangle + \beta\mathrm{Var}(W)/2$", r"Jensen $-\langle W \rangle$"]
     axs[0].legend(handles, labels, fontsize=14, loc='best')
 
-    axs[1].set_xlabel(r"$\beta W$", fontsize=24)
-    axs[1].set_ylabel(r"density", fontsize=22)
-    axs[1].legend(fontsize=14)
+    axs[1].set_xscale('log')
+    axs[1].set_xlabel(r"fraction of trajectories (sorted by weight)", fontsize=19)
+    axs[1].set_ylabel(r"share of $\sum_i e^{-\beta W_i}$", fontsize=21)
+    axs[1].legend(fontsize=14, loc='lower right')
     for ax in axs:
         ax.tick_params(axis='both', which='major', labelsize=18)
 
