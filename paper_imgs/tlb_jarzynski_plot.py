@@ -79,7 +79,12 @@ def fmt_sci(x):
 
 # ------------------------------------------------------------- fig temp_vary
 def plot_temp_vary(results):
-    gamma0 = 0.1
+    # gamma=1 (the notebook protocol): tau=5 covers ~2.5 relaxation times, so
+    # the measured dF reflects the released free energy and the kbT*D_KL lines
+    # mark the learning onset. At gamma=0.1 the window is far shorter than the
+    # ~1/(gamma/2)=20 relaxation time and the (gamma-scaled) dF plateau sits an
+    # order of magnitude below the gamma-independent KL lines.
+    gamma0 = 1.0
     entries = {key: v for key, v in results.items()
                if key[0] == 1 and abs(key[1] - gamma0) < 1e-12}
     temps = sorted({key[2] for key in entries})
