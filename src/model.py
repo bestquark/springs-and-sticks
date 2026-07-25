@@ -374,7 +374,174 @@ class GS3DE(nn.Module):
 
 
     def loss(self, theta, u_i, y_i):
-        """Compute the MSE loss using provided data."""        
+        """Compute the MSE loss using provided data."""
         # loss = torch.sum((torch.tensor(self.num_y_prediction(u_i, theta)) - y_i) ** 2)
         # return loss / u_i.shape[0]
         return 2 * self.cost(theta) / (u_i.shape[0]* self.k)
+
+
+class FastGS3DE(nn.Module):
+    """Numerically-exact fast implementation of the GS3DE dynamics.
+
+    The SS system is linear: the potential is U(x) = k/2 ||Phi x - y||^2 with
+    Phi the piecewise multi-linear interpolation (design) matrix of
+    y_prediction, and the kinetic energy has a constant mass matrix. This
+    class implements the *same* equations of motion as GS3DE with plain
+    tensor algebra instead of per-batch symbolic (sympy) reconstruction:
+        dx/dt = v
+        dv/dt = Minv @ (-k Phi^T (Phi x - y)) - gamma v + sigma xi(t)
+    Restricted to k2 = 0 (no vertex-to-vertex elastic term), which is the
+    setting of all experiments in the paper. Verified to reproduce GS3DE
+    trajectories to floating-point accuracy (see paper_imgs tests).
+    """
+
+    def __init__(self, n_sticks, boundaries, n_labels, friction=0, temp=0, k=1, M=1,
+                 kb=1.38064852e-23, k2=0, verbose=False):
+        super().__init__()
+        if k2 != 0:
+            raise NotImplementedError("FastGS3DE supports k2=0 only")
+        d = boundaries[0].shape[0]
+        if isinstance(n_sticks, int):
+            self.n_sticks = torch.ones(d, dtype=int) * n_sticks
+        elif isinstance(n_sticks, torch.Tensor):
+            self.n_sticks = n_sticks.clone().detach().to(torch.int)
+        else:
+            self.n_sticks = torch.tensor(n_sticks, dtype=torch.int)
+        assert self.n_sticks.shape[0] == d, "n_sticks must have the same length as input dimension"
+
+        self.noise_type = "diagonal"
+        self.sde_type = "ito"
+        self.u_min = boundaries[0]
+        self.u_max = boundaries[1]
+        self.ell = ((self.u_max - self.u_min) / self.n_sticks)
+
+        self.n_labels = n_labels
+        self.n_vert = tuple(int(n) + 1 for n in self.n_sticks)
+        self.n_vertices = int(np.prod(self.n_vert))
+        self.N = self.n_vertices * n_labels          # number of position dofs
+        self.state_size = 2 * self.N
+
+        self.k = k
+        self.k2 = k2
+        self.M = M / torch.prod(self.n_sticks)
+        self.kb = kb
+        self.temp = temp
+        self.friction = float(friction)
+        self.eta_cte = float(np.sqrt(2 * self.friction * temp * kb / self.M))
+
+        self._init_mass_matrix()
+        self._A_pot = None   # k * Phi^T Phi   (set by update_data)
+        self._b_pot = None   # k * Phi^T y
+
+    def _init_mass_matrix(self):
+        """Assemble the (constant) mass matrix of the sticks-grid kinetic
+        energy K = sum_edges M/8 (v_i+v_j)^2 + M/24 (v_i-v_j)^2 and invert it.
+        Identical to LagrangesMethod's mass matrix on the symbolic path."""
+        M = float(self.M)
+        nv = self.n_vertices
+        Mmat = np.zeros((nv, nv))
+        shape = self.n_vert
+        idx = np.arange(nv).reshape(shape)
+        for b in range(len(shape)):
+            sl_i = [slice(None)] * len(shape)
+            sl_j = [slice(None)] * len(shape)
+            sl_i[b] = slice(None, -1)
+            sl_j[b] = slice(1, None)
+            ii = idx[tuple(sl_i)].ravel()
+            jj = idx[tuple(sl_j)].ravel()
+            # d^2/dv^2 of M/8 (vi+vj)^2 + M/24 (vi-vj)^2
+            np.add.at(Mmat, (ii, ii), M / 4 + M / 12)
+            np.add.at(Mmat, (jj, jj), M / 4 + M / 12)
+            np.add.at(Mmat, (ii, jj), M / 4 - M / 12)
+            np.add.at(Mmat, (jj, ii), M / 4 - M / 12)
+        if self.n_labels > 1:
+            Mmat = np.kron(Mmat, np.eye(self.n_labels))
+        self.mass_matrix_num = Mmat
+        self.inv_mass_matrix_num = np.linalg.inv(Mmat)
+        self._Minv = torch.tensor(self.inv_mass_matrix_num, dtype=torch.float64)
+
+    def design_matrix(self, u):
+        """Interpolation weights Phi with Phi[j, v] the weight of vertex v for
+        input u_j — the numeric counterpart of y_prediction (same clamping,
+        box finding, and lambda conventions)."""
+        u = torch.clamp(u, self.u_min.unsqueeze(0), self.u_max.unsqueeze(0))
+        i = self.find_box(u)
+        ld = self.lamd(i, u)
+        dimension = i.shape[1]
+        offsets = torch.tensor(list(product([0, 1], repeat=dimension)))
+        grid_points = (i.unsqueeze(1) + offsets.unsqueeze(0)).numpy().astype(int)
+        weights = torch.prod((1 - ld.unsqueeze(1)) * (offsets.unsqueeze(0) == 0)
+                             + ld.unsqueeze(1) * (offsets.unsqueeze(0) != 0), axis=2)
+        flat = np.ravel_multi_index(tuple(grid_points[..., b] for b in range(dimension)),
+                                    self.n_vert)
+        Phi = np.zeros((u.shape[0], self.n_vertices))
+        np.add.at(Phi, (np.arange(u.shape[0])[:, None], flat), weights.numpy())
+        return torch.tensor(Phi, dtype=torch.float64)
+
+    # same box/lambda conventions as GS3DE
+    lamd = GS3DE.lamd
+    find_box = GS3DE.find_box
+
+    def update_data(self, new_u_i, new_y_i):
+        Phi = self.design_matrix(new_u_i)
+        y = new_y_i.to(torch.float64)
+        self._Phi, self._y = Phi, y
+        self._A_pot = self.k * (Phi.t() @ Phi)
+        self._b_pot = self.k * (Phi.t() @ y)          # (n_vertices, m)
+
+    def _force(self, q):
+        """-dU/dx for position coordinates q of shape (batch, N)."""
+        m = self.n_labels
+        x = q.reshape(q.shape[0], self.n_vertices, m).to(torch.float64)
+        F = -(torch.einsum('vw,bwm->bvm', self._A_pot, x) - self._b_pot.unsqueeze(0))
+        return F.reshape(q.shape[0], self.N)
+
+    def _accel(self, q, dq):
+        Minv = self._Minv
+        if self.n_labels == 1:
+            acc = self._force(q) @ Minv.t()
+        else:
+            acc = self._force(q) @ Minv.t()
+        return acc - self.friction * dq.to(torch.float64)
+
+    def f(self, t, theta):
+        q = theta[:, :self.N]
+        dq = theta[:, self.N:]
+        step = torch.cat([dq.to(torch.float64), self._accel(q, dq)], dim=1)
+        return step.to(theta.dtype)
+
+    def g(self, t, theta):
+        return torch.cat([torch.zeros_like(theta[:, :self.N]),
+                          self.eta_cte * torch.ones_like(theta[:, self.N:])], dim=1)
+
+    def cost(self, theta):
+        q = theta[:, :self.N]
+        m = self.n_labels
+        x = q.reshape(q.shape[0], self.n_vertices, m).to(torch.float64)
+        resid = torch.einsum('jv,bvm->bjm', self._Phi, x) - self._y.unsqueeze(0)
+        return (self.k / 2) * (resid ** 2).sum(dim=(1, 2))
+
+    def loss(self, theta, u_i, y_i):
+        return 2 * self.cost(theta) / (u_i.shape[0] * self.k)
+
+    def ypred(self, u):
+        """Drop-in replacement for GS3DE.ypred: returns a callable of the
+        position coordinates that evaluates the interpolant at the points u."""
+        Phi = self.design_matrix(u).numpy()
+        m = self.n_labels
+
+        def _pred(*q):
+            x = np.asarray(q, dtype=float).reshape(self.n_vertices, m)
+            return Phi @ x
+        return _pred
+
+    def num_y_prediction(self, u, theta):
+        q = [float(v) for v in theta[:self.N]]
+        return self.ypred(u)(*q)
+
+    def dw(self, theta):
+        """Work rate M * (a . v) along a trajectory, as in GS3DE.dw."""
+        q = theta[:, :self.N]
+        dq = theta[:, self.N:]
+        acc = self._accel(q, dq)
+        return (acc * dq.to(torch.float64)).sum(dim=1) * self.M

@@ -33,7 +33,7 @@ from sklearn.kernel_ridge import KernelRidge
 from sklearn.model_selection import GridSearchCV
 from sklearn.neighbors import KNeighborsRegressor
 
-from src.model import GS3DE
+from src.model import FastGS3DE
 
 N_TRAIN = 160
 N_TEST = 160
@@ -84,7 +84,10 @@ def train_ss(u_tr, y_tr, u_te, y_te, seed, temp):
     bound = (torch.min(u_cat, dim=0).values, torch.max(u_cat, dim=0).values)
 
     t0 = time.time()
-    sde = GS3DE(N_STICKS, bound, 1, friction=10, temp=temp, k=1, M=1)
+    # FastGS3DE implements the identical equations of motion with numeric
+    # design matrices instead of per-batch symbolic reconstruction (verified
+    # to reproduce GS3DE trajectories to floating-point accuracy).
+    sde = FastGS3DE(N_STICKS, bound, 1, friction=10, temp=temp, k=1, M=1)
     init_time = time.time() - t0
 
     # Symbolic prediction lambdified once; reused at every epoch-end eval.
