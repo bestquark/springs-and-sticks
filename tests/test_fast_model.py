@@ -1,7 +1,10 @@
-"""Verify FastGS3DE reproduces GS3DE exactly (dynamics, trajectories, preds)."""
+"""Verify FastGS3DE reproduces GS3DE exactly (dynamics, trajectories, preds).
+
+Run from the repo root:  python tests/test_fast_model.py
+"""
 import sys, os, time
 sys.setrecursionlimit(100000)
-sys.path.insert(0, os.path.expanduser('~/Desktop/UTProjects/springs-and-sticks/springs-and-sticks'))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
 import torch, torchsde
 from src.model import GS3DE, FastGS3DE
@@ -79,3 +82,4 @@ for name, cls in [("GS3DE", GS3DE), ("FastGS3DE", FastGS3DE)]:
     print(f"  {name:10s}: init {t_init:6.3f}s, epoch {t_epoch:6.3f}s")
 
 print("ALL OK" if all_ok else "SOME CHECKS FAILED")
+sys.exit(0 if all_ok else 1)

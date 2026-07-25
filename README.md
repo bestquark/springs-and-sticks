@@ -9,7 +9,9 @@ Here you can find the code for the project "Learning with springs and sticks". T
 <img src="anis/animation_paraboloid.gif" alt="Springs and sticks dynamics" width="40%">
 </p>
 
-The main code can be found in the `src/` folder and the code for generating the paper's figures can be found in `paper_imgs/`. Animations and figures for this project can be found in the `anis/` and `figs/` folders, respectively.
+The main code can be found in the `src/` folder and the code for generating the paper's figures can be found in `paper_imgs/` (each script runs its experiment — resuming from `data/` if present — and then produces its figures). Animations and figures for this project can be found in the `anis/` and `figs/` folders, respectively.
+
+The model comes in two equivalent implementations: `GS3DE` builds the Lagrangian symbolically, and `FastGS3DE` implements the same (linear) equations of motion with numeric design matrices, which is orders of magnitude faster to simulate. Their equivalence is checked by `python tests/test_fast_model.py`.
 
 <!-- A simple tutorial on the model is provided in the `springs_and_sticks.ipynb` file. This notebook contains minimal working examples of the model. -->
 
