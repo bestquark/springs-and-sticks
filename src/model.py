@@ -266,14 +266,18 @@ class GS3DE(nn.Module):
         difference = (point_pred - y_i.cpu().numpy()) ** 2
         difference = difference.ravel()
         U = Add(self.k / 2 * Add(*difference))
-        self.U = simplify(U)
+        # expand() is much faster than simplify() here and yields the same
+        # polynomial; the dynamics are unchanged.
+        self.U = expand(U)
     
     def _update_total_lagrangian(self):
         """Update the full Lagrangian and derived dynamics using the current U."""
         self.lagrangian = Add(self.L_nonpot, -self.U)
         self.forcing_pot = Matrix([-diff(self.U, q) for q in self.x_symbols.flatten()])
         self.forcing_vector = Add(self.forcing_nonpot, self.forcing_pot)
-        self.evol_dynamics = simplify(self.inv_mass_matrix * self.forcing_vector)
+        # The product is already linear in (x, dx); simplify() is redundant and
+        # dominates the per-batch cost. expand() keeps evaluation fast.
+        self.evol_dynamics = expand(self.inv_mass_matrix * self.forcing_vector)
         self.lambdified_dyn = lambdify(
             [*self.x_symbols.flatten(), *self.dx_symbols.flatten()],
             self.evol_dynamics - self.friction * self.dx_symbols.reshape(-1, 1)
