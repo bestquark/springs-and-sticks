@@ -63,6 +63,50 @@ for cfg_name, n_sticks, d in [("2D 4x4", torch.tensor([4, 4]), 2),
         tr_fast = torchsde.sdeint(fast, th0, ts, method='euler')
     all_ok &= check("trajectories (T=1e-3)", tr_slow.numpy(), tr_fast.numpy(), tol=1e-5)
 
+print("--- strong-noise regime (plateau config: k=M=1e-30, T=1) ---")
+# Under torchsde the two implementations realize independent (equally valid)
+# noise paths, so we check (i) exact parity under SHARED noise increments and
+# (ii) statistical identity of the work distributions.
+u_i = torch.linspace(0, 2 * torch.pi, 20).reshape(-1, 1)
+y_i = torch.cos(u_i)
+bnd = (torch.min(u_i, dim=0).values, torch.max(u_i, dim=0).values)
+ms = {}
+for cls in (GS3DE, FastGS3DE):
+    m = cls([1], bnd, 1, friction=1.0, temp=1.0, k=1e-30, M=1e-30)
+    m.update_data(u_i, y_i)
+    ms[cls.__name__] = m
+# (i) hand-stepped Euler with shared dW
+torch.manual_seed(0)
+th = torch.rand(64, int(ms['GS3DE'].state_size)).to(torch.float64)
+th_s, th_f = th.clone(), th.clone()
+gen = torch.Generator().manual_seed(7)
+dt = 0.005
+for _ in range(1000):
+    dW = torch.randn(th_s.shape, generator=gen, dtype=torch.float64) * dt ** 0.5
+    th_s = th_s + torch.as_tensor(np.asarray(ms['GS3DE'].f(0., th_s), dtype=float)) * dt \
+        + ms['GS3DE'].g(0., th_s) * dW
+    th_f = th_f + ms['FastGS3DE'].f(0., th_f).to(torch.float64) * dt \
+        + ms['FastGS3DE'].g(0., th_f) * dW
+all_ok &= check("shared-noise paths (1000 steps)", th_s.numpy(), th_f.numpy(), tol=1e-10)
+# (ii) work-distribution statistics
+from scipy.integrate import simpson
+works = {}
+for name, m in ms.items():
+    torch.manual_seed(0)
+    th0 = torch.rand(1000, int(m.state_size))
+    torch.manual_seed(1)
+    ts_w = torch.linspace(0, 5.0, 1000)
+    with torch.no_grad():
+        paths = torchsde.sdeint(m, th0, ts_w, method='euler')
+    dw = torch.stack([m.dw(paths[:, i, :]) for i in range(1000)], dim=1)
+    works[name] = simpson(dw.numpy(), x=ts_w.numpy(), axis=0)
+a, b = works['GS3DE'], works['FastGS3DE']
+se = np.std(a) / np.sqrt(len(a)) * 2 ** 0.5
+ok_stats = abs(a.mean() - b.mean()) < 3 * se and abs(np.var(a) - np.var(b)) < 3 * np.var(a) * (2 / len(a)) ** 0.5
+print(f"  [{'OK ' if ok_stats else 'FAIL'}] work statistics: |d mean| = "
+      f"{abs(a.mean()-b.mean()):.2e} (3 se = {3*se:.2e}), Var {np.var(a):.2e} vs {np.var(b):.2e}")
+all_ok &= ok_stats
+
 print("--- speed (2D 4x4, one epoch = 10 batches) ---")
 torch.manual_seed(0)
 bound = (torch.zeros(2), torch.ones(2))

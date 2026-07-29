@@ -32,7 +32,7 @@ import torch
 import torchsde
 from scipy.integrate import simpson
 
-from src.model import GS3DE
+from src.model import GS3DE, FastGS3DE
 
 import matplotlib
 import matplotlib.pyplot as plt
@@ -144,6 +144,103 @@ def run_fig3():
                     pickle.dump(results, f)
         N_TRAJ = n_traj_orig
     print(f"fig3: {len(results)} configs in {result_file}")
+
+
+# ------------------------------------------------- fig 4 high-statistics runs
+# Protocol for the TLB figure: tau = 50 so that the observation window covers
+# many relaxation times for every gamma shown (at tau = 5 the small-gamma
+# cells are not equilibrated, which suppresses the dissipated work by the
+# computable transient factor f(gamma*tau) below and bends the heatmap level
+# sets). Uses FastGS3DE (identical dynamics, no symbolic algebra) and many
+# trajectories; the plateau Delta F is extracted with the second-order
+# cumulant estimator, which is exact for the Gaussian work statistics at the
+# plateau and converges as 1/sqrt(n) without the tail-sampling bias of the
+# exponential estimator.
+FIG4_TAU = 50.0
+FIG4_TSIZE = 10000
+FIG4_KS = K_VALUES[:4]                  # plateau (smallest scales) only
+FIG4A_NTRAJ = 8000
+FIG4B_NTRAJ = 2000   # cumulant s.e. ~ dF*sqrt(2/n): <2% per cell after k-averaging
+GAMMAS9 = np.logspace(-1, 1, 9)         # dense heatmap grid
+TEMPS9 = np.logspace(-1, 2, 9)
+CHUNK = 2000                            # trajectories per sdeint call (memory)
+
+
+def tau_eff_factor(gamma, tau):
+    """Finite-window transient factor: <friction work> = gamma nu kbT tau * f,
+    f(x) = 1 - (1 - exp(-2x))/(2x) with x = gamma*tau (OU velocity variance
+    relaxing from a cold start at rate 2*gamma)."""
+    x = gamma * tau
+    return 1.0 - (1.0 - np.exp(-2.0 * x)) / (2.0 * x)
+
+
+def works_from_paths(sde, thetas, ts):
+    """Vectorized work integral W = int M (a . v) dt for a batch of paths
+    thetas of shape (t_size, n_traj, state)."""
+    t_size, n_traj, _ = thetas.shape
+    N = sde.N
+    dwdt = np.empty((t_size, n_traj))
+    for lo in range(0, t_size, 1000):
+        hi = min(lo + 1000, t_size)
+        blk = thetas[lo:hi].reshape(-1, 2 * N)
+        acc = sde._accel(blk[:, :N], blk[:, N:]).reshape(hi - lo, n_traj, N)
+        v = blk[:, N:].reshape(hi - lo, n_traj, N).to(torch.float64)
+        dwdt[lo:hi] = ((acc * v).sum(-1) * sde.M).numpy()
+    return simpson(dwdt, x=ts.numpy(), axis=0)
+
+
+def run_config_fig4(args):
+    ns, gamma, temp, k, n_traj = args
+    u_i = torch.linspace(0, 2 * torch.pi, N_POINTS).reshape(-1, 1)
+    y_i = torch.cos(u_i)
+    bound = (torch.min(u_i, dim=0).values, torch.max(u_i, dim=0).values)
+    sde = FastGS3DE([ns], bound, 1, friction=gamma, temp=temp, k=k, M=k)
+    sde.update_data(u_i, y_i)
+    ts = torch.linspace(0, FIG4_TAU, FIG4_TSIZE)
+
+    works = []
+    for ci in range(0, n_traj, CHUNK):
+        torch.manual_seed(1000 + ci)
+        theta0 = torch.rand(size=(min(CHUNK, n_traj - ci), sde.state_size))
+        with torch.no_grad():
+            thetas = torchsde.sdeint(sde, theta0, ts, method='euler')
+        works.append(works_from_paths(sde, thetas, ts))
+        del thetas
+    works = np.concatenate(works)
+    out = {'ns': ns, 'gamma': gamma, 'temp': temp, 'k': k,
+           'works': works.astype(np.float64), 'nu_v': int(sde.state_size) // 2,
+           'kb': float(sde.kb), 'tau': FIG4_TAU}
+    print(f"fig4 done ns={ns} gamma={gamma:g} T={temp:g} k={k:.2e}", flush=True)
+    return out
+
+
+def _run_fig4_stage(result_file, jobs, workers):
+    results = {}
+    if os.path.exists(result_file):
+        with open(result_file, 'rb') as f:
+            results = pickle.load(f)
+        jobs = [j for j in jobs if j not in results]
+        print(f"{os.path.basename(result_file)}: resuming, {len(results)} done, {len(jobs)} left")
+    if jobs:
+        from concurrent.futures import ProcessPoolExecutor, as_completed
+        with ProcessPoolExecutor(max_workers=workers) as ex:
+            fut2job = {ex.submit(run_config_fig4, j): j for j in jobs}
+            for n_done, fut in enumerate(as_completed(fut2job), 1):
+                results[fut2job[fut]] = fut.result()
+                if n_done % 10 == 0 or n_done == len(fut2job):
+                    with open(result_file, 'wb') as f:
+                        pickle.dump(results, f)
+    with open(result_file, 'wb') as f:
+        pickle.dump(results, f)
+    print(f"{os.path.basename(result_file)}: {len(results)} configs")
+
+
+def run_fig4():
+    jobs_a = [(ns, 1.0, 1.0, float(k), FIG4A_NTRAJ) for ns in NS_LIST for k in FIG4_KS]
+    _run_fig4_stage(os.path.join(REPO, 'data', 'tlb_fig4a.pkl'), jobs_a, workers=6)
+    jobs_b = [(1, float(g), float(T), float(k), FIG4B_NTRAJ)
+              for g in GAMMAS9 for T in TEMPS9 for k in FIG4_KS]
+    _run_fig4_stage(os.path.join(REPO, 'data', 'tlb_fig4b.pkl'), jobs_b, workers=8)
 
 
 # --------------------------------------------------------------- plotting
@@ -265,6 +362,15 @@ def plot_temp_vary(results):
 
 # --------------------------------------------------------- fig ns_vs_fes_min
 def plot_ns_scaling(results):
+    # prefer the high-statistics tau=50 run (run_fig4); the plateau Delta F is
+    # extracted with the cumulant estimator (exact for Gaussian work, cf.
+    # the diagnostics figure), which converges as 1/sqrt(n_traj).
+    fig4a_file = os.path.join(REPO, 'data', 'tlb_fig4a.pkl')
+    tau = TAU
+    if os.path.exists(fig4a_file):
+        with open(fig4a_file, 'rb') as f:
+            results = pickle.load(f)
+        tau = FIG4_TAU
     entries = {key: v for key, v in results.items()
                if abs(key[1] - 1.0) < 1e-12 and abs(key[2] - 1.0) < 1e-12}
     ns_list = sorted({key[0] for key in entries})
@@ -272,18 +378,24 @@ def plot_ns_scaling(results):
     tlbs, tlb_errs = [], []
     for ns in ns_list:
         sub = sorted([v for key, v in entries.items() if key[0] == ns], key=lambda v: v['k'])
-        plateau = [df_jarzynski(v['works'], v['temp']) for v in sub[:3]]
+        plateau = [df_cumulant(v['works'], v['temp']) for v in sub[:3]]
         tlbs.append(np.mean(plateau))
-        tlb_errs.append(np.std(plateau))
+        # error: spread over the plateau k values + estimator standard error
+        n = len(sub[0]['works'])
+        se = np.mean(plateau) * np.sqrt(2.0 / n)
+        tlb_errs.append(np.sqrt(np.std(plateau) ** 2 + se ** 2))
     tlbs, tlb_errs = np.array(tlbs), np.array(tlb_errs)
 
     nu = np.array(ns_list) + 1  # nu = N_s + 1 position dofs (1D, m=1)
-    theory = 1.0 * nu * KB * 1.0 * TAU  # gamma * nu * kb * T * tau
+    bound = 1.0 * nu * KB * 1.0 * tau                       # gamma nu kb T tau
+    pred = 2.0 * bound * tau_eff_factor(1.0, tau)           # mean + fluctuations
 
     plt.figure(figsize=(7, 6))
     plt.errorbar(ns_list, tlbs, yerr=tlb_errs, marker='o', ls='-', ms=8,
                  color=CMAP(0.2), capsize=3, label=r"$\Delta F_{\text{min}}$ (simulation)")
-    plt.plot(ns_list, theory, 'k--', lw=1.5,
+    plt.plot(ns_list, pred, 'k:', lw=1.8,
+             label=r"prediction $2\gamma \nu k_b T \tau$")
+    plt.plot(ns_list, bound, 'k--', lw=1.5,
              label=r"housekeeping bound $\gamma \nu k_b T \tau$")
     plt.xlabel(r"$N_s$", fontsize=26)
     plt.ylabel(r"$\Delta F_{\text{min}}$", fontsize=26)
@@ -295,12 +407,21 @@ def plot_ns_scaling(results):
     plt.savefig(out, bbox_inches='tight')
     plt.close()
     print("saved", out)
-    for ns, t, th in zip(ns_list, tlbs, theory):
-        print(f"  Ns={ns}: TLB={t:.3e}  theory={th:.3e}  ratio={t/th:.2f}")
+    for ns, t, th in zip(ns_list, tlbs, pred):
+        print(f"  Ns={ns}: TLB={t:.3e}  prediction={th:.3e}  ratio={t/th:.2f}")
 
 
 # ------------------------------------------------------------- fig heatmap
 def plot_heatmap(results):
+    # prefer the dense tau=50 grid (run_fig4), where the window covers many
+    # relaxation times for every gamma and the level sets are straight lines
+    # of constant gamma*T (up to the small transient factor at gamma=0.1).
+    fig4b_file = os.path.join(REPO, 'data', 'tlb_fig4b.pkl')
+    tau = TAU
+    if os.path.exists(fig4b_file):
+        with open(fig4b_file, 'rb') as f:
+            results = pickle.load(f)
+        tau = FIG4_TAU
     entries = {key: v for key, v in results.items() if key[0] == 1}
     gammas = sorted({key[1] for key in entries})
     temps = sorted({key[2] for key in entries})
@@ -317,13 +438,13 @@ def plot_heatmap(results):
     for i, T in enumerate(temps):
         for j, g in enumerate(gammas):
             sub = cell(g, T)
-            tlb[i, j] = np.mean([df_jarzynski(v['works'], T) for v in sub[:3]])
+            tlb[i, j] = np.mean([df_cumulant(v['works'], T) for v in sub[:3]])
 
     fig, ax = plt.subplots(figsize=(7.5, 6))
     G, Tm = np.meshgrid(gammas, temps)
     pcm = ax.contourf(G, Tm, tlb, levels=12, cmap=CMAP,
                       norm=matplotlib.colors.LogNorm())
-    theory = 2 * KB * G * Tm * TAU
+    theory = 2.0 * G * 2 * KB * Tm * tau * tau_eff_factor(G, tau)  # nu = 2
     lo, hi = np.log10(theory.min()), np.log10(theory.max())
     lvls = 10 ** np.linspace(lo + 0.8, hi - 0.8, 4)
     cs = ax.contour(G, Tm, theory, levels=lvls, colors='w',
@@ -414,6 +535,7 @@ def plot_diagnostics(results):
 if __name__ == '__main__':
     main()
     run_fig3()
+    run_fig4()
     res = load()
     plot_ns_scaling(res)
     plot_temp_vary(res)
