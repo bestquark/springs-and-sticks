@@ -1,0 +1,199 @@
+{
+  "checked_at_utc": "2026-11-04T22:47:42.864447+00:00",
+  "toolchain": "leanprover/lean4:v4.35.0",
+  "build_passed": true,
+  "axiom_audit_passed": true,
+  "axioms": {
+    "TLB.distribution_tlb": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.gaussian_attains_bound": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.arbitrarily_small_positive_release": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.empirical_loss_tlb": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.exists_whitening": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.kl_map_equiv": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.physical_freeEnergy_eq_kl": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.phase_gibbs_factorization": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.phase_space_learning_tlb": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.thermal_velocities_kl": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.general_preparation_work_ge": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.general_preparation_learning_bound": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.cyclic_preparation_work_ge": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.kl_loss_decomposition": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.physical_variational_tlb": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.physical_low_loss_tlb": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.variational_preparation_work": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.preparation_work_for_loss_target": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.extensive_loss_bound": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.physical_extensive_tlb": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.gaussian_bound_from_variational": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.binary_system_tlb": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.leastSquares_is_minimum": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.ss_gibbs_coordinates": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.ss_equilibrium_loss": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.ss_original_tlb": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.ss_phase_gibbs_factorization": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.ss_original_phase_tlb": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.ss_original_preparation_work": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.release_eq_kl_difference": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.finite_time_variational_tlb": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.gibbs_dynamics_release_nonneg": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "TLB.complete_release_limit": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ]
+  },
+  "source_sha256": {
+    "LeanTlb.lean": "1db5c35cbf78fb87c2743d1d847cf6efc605e5358cef45866d01eb1b6d0d4f4a",
+    "Audit.lean": "19b24848b2fc965e0ef869766f7a82657ad21c914c64fbb391dc501394afd779",
+    "LeanTlb/AdditiveLoss.lean": "b86f493b86ecebe6cc2435073cdee0f06a1b586ab6dff7c5f46e41ea5e3c5a1a",
+    "LeanTlb/Basic.lean": "ffbabaa549d0ea3777f5b0d77732d3aa61c7bcd84ca48c870328af894c6cbed4",
+    "LeanTlb/BinarySystem.lean": "28cf3b31578e848d65ddaf8aba92adae85c2239a5c7331e6aacd9b8eded14d46",
+    "LeanTlb/CoordinateTransport.lean": "249e7a5f394f4fcac24cf4c848d181c3cef27c048e1a816724a70f6f842f7525",
+    "LeanTlb/Dynamics.lean": "d395f875a0467f09d2b4d4d5be21f5463284dacf370c066bbc9a0dff4dd53ca9",
+    "LeanTlb/EndToEnd.lean": "76f7f7073b164fc34e7f683fb79e8445b59a4b1e95e17c48115ceff960910b25",
+    "LeanTlb/Gaussian.lean": "9bfea789862e7343305e2777448b818e0fe793683212d117939ddd698d3c59d9",
+    "LeanTlb/GaussianVariational.lean": "3af475b6fd59f0c26f7c6d33ef7627abb75475814dc1bdd9d716816e29e8a754",
+    "LeanTlb/GeneralProtocol.lean": "76935ec8bf0d64e309e0c4f406d539c95b09a46d7f98d3e43ce319322034c62f",
+    "LeanTlb/GibbsPrinciple.lean": "267b10e04bd2b441ced1778314aa535ef4057baa57c523761ebb9d2ceadb88d9",
+    "LeanTlb/Learning.lean": "5395c120442d946e989420cedec30d43a841e59c6678cab75fa6b78e38940a17",
+    "LeanTlb/LeastSquares.lean": "ecc0de4e68e412de656f5c6e8eb7043c2f8a4505eff58073c73b46f1a44830e3",
+    "LeanTlb/OriginalCoordinates.lean": "bac810aef0067a01899bae990829fe2f593a63c0055f3b384a122fb1a846feaf",
+    "LeanTlb/OriginalPhaseSpace.lean": "a5692626921a46eba0bc7f413e27bf59ae25415cb21a1a0b7f55e1c8a003bbae",
+    "LeanTlb/PhaseSpace.lean": "99e2dfbfdf0d934228bec2783ddf95cd6dc9d9cc623af551117df996aa4c8d98",
+    "LeanTlb/Probability.lean": "bb1e4282efcaf84ae0f3b765ab109beb4d6a15e4aac8aa3433bcc0be44eaa00b",
+    "LeanTlb/QuadraticLoss.lean": "8cf765857b5a185aba493bf2e59f09ce53deefb00c9e32f32ac96e85b45ada0a",
+    "LeanTlb/SSPreparation.lean": "f51f14eb1626666e5ee6d73fbfc1a2e801e6ab594c1f87e66c186230a7f1d2ab",
+    "LeanTlb/Thermodynamics.lean": "2d6f1ca74fad67d65c0d9a1c0352c6f7ff3bf081bb19605803c1a0f6966cbea3",
+    "LeanTlb/Variational.lean": "2be0a1defa52c55fe094b17c187ea3c2ec0ace3aaaa23b1e4a18bce7718fa73a",
+    "LeanTlb/Whitening.lean": "4ed23a5a31641cc2ed93242726f9cbb96851b5da4d37521611fc943f24aa7a46"
+  },
+  "scope_note": "See README.md for theorem hypotheses and remaining model-specific integration."
+}
